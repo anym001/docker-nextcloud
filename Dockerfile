@@ -10,9 +10,15 @@
 ARG NEXTCLOUD_VERSION=latest
 FROM nextcloud:${NEXTCLOUD_VERSION}-apache
 
-# ffmpeg comes from Debian's repos (the base image is Debian-based). It is the
-# only addition over the official image; the entrypoint, user handling, volumes
-# and healthcheck are all inherited from upstream unchanged.
+# ffmpeg comes from Debian's repos (the base image is Debian-based). The
+# upgrade pulls in Debian security fixes (OpenSSL, libxml2, Apache, ...) that
+# landed after upstream last built its image. It does not touch PHP itself:
+# the official image compiles PHP from source, so PHP fixes only arrive with a
+# refreshed base image (image-freshness.yml rebuilds on both). Existing config
+# files are kept (confold) so the base image's Apache/PHP configuration stays
+# untouched.
 RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*

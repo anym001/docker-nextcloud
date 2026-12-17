@@ -1,0 +1,25 @@
+name: Image freshness
+
+# Rebuilds already released images when their base image (nextcloud:X-apache,
+# i.e. PHP, Apache, Debian) was refreshed upstream or Debian security updates
+# are pending inside them. Logic lives in anym001/ci-workflows. Dispatched
+# from the homeserver like release-check.yml (GitHub disables cron after 60
+# days of repository inactivity).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write   # dispatch build-docker.yml
+  packages: read   # read labels of the published images on GHCR
+
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: anym001/ci-workflows/actions/image-freshness@c6d00b42a4905abec51bf89de91003f6c4f99478
+        with:
+          image: ghcr.io/${{ github.repository }}
+          build-workflow: build-docker.yml
+          # Upstream only refreshes the newest patch of each major.
+          track: per-major
