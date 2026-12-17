@@ -47,11 +47,22 @@ stable version not yet published by this repo is built, not just the
 newest — so a new patch release on an older major still gets an image;
 `latest` always points to the overall newest version.
 
-- `release-check.yml` — daily check of the official image tags; triggers a
-  build for every stable apache version (>= 33) missing from this repo's
-  GitHub releases
-- `build-docker.yml` — builds the image and pushes it to GHCR and Docker Hub,
-  then creates a GitHub Release
+Security fixes in PHP, Apache or Debian usually arrive **without** a new
+Nextcloud version: upstream rebuilds the existing tag (e.g. `34.0.1-apache`).
+Each image records the exact base it was built from
+(`org.opencontainers.image.base.digest`), and the newest patch of every major
+is rebuilt as soon as that base changes upstream — and at least weekly, so
+Debian security updates are applied via `apt-get upgrade` in between. A
+rebuild overwrites the version, major and `latest` tags, like the official
+image does; older patch tags are not refreshed, so stay on the newest patch.
+
+- `release-check.yml` — checks the official image tags (dispatched from the
+  homeserver); triggers a build for every stable apache version (>= 33)
+  missing from this repo's GitHub releases, and a rebuild for the newest patch
+  of each major when its base image changed or it is older than 7 days
+- `build-docker.yml` — pins the base image digest, builds the image and pushes
+  it to GHCR and Docker Hub, then creates a GitHub Release (skipped for
+  rebuilds)
 - `ci.yml` — lints the Dockerfile and workflows and verifies that ffmpeg is
   present and runnable
 

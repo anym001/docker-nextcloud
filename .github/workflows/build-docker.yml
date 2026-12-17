@@ -10,6 +10,16 @@ on:
         description: "Set to true to tag this image as latest"
         required: true
         default: "true"
+      REBUILD:
+        description: "Rebuild an already released version (refreshed base image / security updates); skips the GitHub release"
+        required: false
+        default: "false"
+
+# One build per version at a time; a second dispatch for the same version
+# waits instead of racing the first one's push.
+concurrency:
+  group: build-${{ github.event.inputs.VERSION }}
+  cancel-in-progress: false
 
 jobs:
   # Gate the release on the same checks PRs run (lint + image smoke). A red
@@ -64,6 +74,28 @@ jobs:
             echo "LATEST=$LATEST"
             echo "SHORT_VERSION=$SHORT_VERSION"
             echo "MAJOR_VERSION=$MAJOR_VERSION"
+            echo "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Resolve base image digest
+        id: base
+        env:
+          SHORT_VERSION: ${{ steps.meta.outputs.SHORT_VERSION }}
+        run: |
+          # Pin the build to the exact linux/amd64 manifest of the upstream tag
+          # and record it as a label. release-check.yml resolves the same digest
+          # the same way and rebuilds when upstream has refreshed the tag.
+          BASE_NAME="docker.io/library/nextcloud:${SHORT_VERSION}-apache"
+          BASE_DIGEST=$(docker buildx imagetools inspect --raw "$BASE_NAME" \
+            | jq -r '[.manifests[]? | select(.platform.os == "linux" and .platform.architecture == "amd64")][0].digest // empty')
+          if ! [[ "$BASE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Error: could not resolve linux/amd64 digest of $BASE_NAME (got '$BASE_DIGEST')" >&2
+            exit 1
+          fi
+          echo "Base: $BASE_NAME@$BASE_DIGEST"
+          {
+            echo "BASE_NAME=$BASE_NAME"
+            echo "BASE_DIGEST=$BASE_DIGEST"
           } >> "$GITHUB_OUTPUT"
 
       - name: Build & push Docker images
@@ -72,14 +104,20 @@ jobs:
           context: .
           file: ./Dockerfile
           push: true
+          # Always build from scratch: the image is a single apt layer, and a
+          # cached layer would skip the apt-get upgrade on scheduled rebuilds.
+          pull: true
+          no-cache: true
           labels: |
             org.opencontainers.image.version=${{ steps.meta.outputs.SHORT_VERSION }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.CREATED }}
+            org.opencontainers.image.base.name=${{ steps.base.outputs.BASE_NAME }}
+            org.opencontainers.image.base.digest=${{ steps.base.outputs.BASE_DIGEST }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           build-args: |
             NEXTCLOUD_VERSION=${{ steps.meta.outputs.SHORT_VERSION }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+            NEXTCLOUD_DIGEST=@${{ steps.base.outputs.BASE_DIGEST }}
           tags: |
             ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.SHORT_VERSION }}
             ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.MAJOR_VERSION }}
@@ -88,7 +126,9 @@ jobs:
             docker.io/${{ secrets.DOCKERHUB_USERNAME }}/docker-nextcloud:${{ steps.meta.outputs.MAJOR_VERSION }}
             ${{ steps.meta.outputs.LATEST == 'true' && format('docker.io/{0}/docker-nextcloud:latest', secrets.DOCKERHUB_USERNAME) || '' }}
 
+      # A rebuild republishes the same version; its release already exists.
       - name: Create GitHub Release
+        if: github.event.inputs.REBUILD != 'true'
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ steps.meta.outputs.VERSION }}
