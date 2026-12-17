@@ -80,7 +80,7 @@ jobs:
       # them with upstream to rebuild when the base tag is refreshed.
       - name: Resolve base image
         id: base
-        uses: anym001/ci-workflows/actions/base-image@0cf085cba6796295186debf414c446c2314ea1cfb74e9ce4f1cac94501b5b8b5
+        uses: anym001/ci-workflows/actions/base-image@c6d00b42a4905abec51bf89de91003f6c4f99478
         with:
           dockerfile: Dockerfile
           build-args: |

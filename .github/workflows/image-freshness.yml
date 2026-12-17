@@ -17,7 +17,7 @@ jobs:
   freshness:
     runs-on: ubuntu-latest
     steps:
-      - uses: anym001/ci-workflows/actions/image-freshness@0cf085cba6796295186debf414c446c2314ea1cfb74e9ce4f1cac94501b5b8b5
+      - uses: anym001/ci-workflows/actions/image-freshness@c6d00b42a4905abec51bf89de91003f6c4f99478
         with:
           image: ghcr.io/${{ github.repository }}
           build-workflow: build-docker.yml
