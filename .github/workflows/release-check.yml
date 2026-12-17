@@ -9,11 +9,6 @@ jobs:
     permissions:
       contents: read
       actions: write
-      packages: read
-    env:
-      # Rebuild a released image at least this often, even if its base is
-      # unchanged, so Debian security fixes reach it via apt-get upgrade.
-      MAX_AGE_DAYS: 7
 
     steps:
       - name: Get official releases and current releases
@@ -126,85 +121,23 @@ jobs:
 
           echo "VERSIONS_TO_BUILD=$VERSIONS_TO_BUILD" >> "$GITHUB_OUTPUT"
 
-      - name: Determine versions to rebuild
-        id: determine_rebuilds
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          OFFICIAL_VERSIONS: ${{ steps.versions.outputs.OFFICIAL_VERSIONS }}
-          CURRENT_VERSIONS: ${{ steps.versions.outputs.CURRENT_VERSIONS }}
-        run: |
-          # Upstream rebuilds an existing tag (same X.Y.Z-apache) whenever its
-          # parents change, e.g. for a PHP or Debian security release. A new
-          # Nextcloud version is not needed for that, so diffing versions alone
-          # would never pick it up. For the newest patch of each major (the
-          # only tags upstream keeps refreshing) compare the base digest our
-          # image was built from with the tag's current digest, and rebuild on
-          # a mismatch or once the image is older than MAX_AGE_DAYS.
-          if ! command -v skopeo >/dev/null; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq skopeo
-          fi
-
-          now=$(date -u +%s)
-          REBUILD_VERSIONS=""
-          majors=$(tr ' ' '\n' <<<"$OFFICIAL_VERSIONS" | grep . | cut -d. -f1 | sort -un)
-          for major in $majors; do
-            v=$(tr ' ' '\n' <<<"$OFFICIAL_VERSIONS" | grep "^$major\." | sort -V | tail -n1)
-            # Not released yet: built as a new version by the step above.
-            [[ " $CURRENT_VERSIONS " == *" $v "* ]] || continue
-
-            # Same extraction as build-docker.yml, so the digests compare 1:1.
-            upstream=$(skopeo inspect --raw "docker://docker.io/library/nextcloud:${v}-apache" \
-              | jq -r '[.manifests[]? | select(.platform.os == "linux" and .platform.architecture == "amd64")][0].digest // empty') || upstream=""
-            if ! [[ "$upstream" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-              echo "::warning::$v: could not resolve upstream digest, skipping"
-              continue
-            fi
-
-            if ! labels=$(skopeo inspect --creds "${{ github.actor }}:$GH_TOKEN" \
-                --override-os linux --override-arch amd64 \
-                "docker://ghcr.io/${{ github.repository }}:${v}" | jq -c '.Labels // {}'); then
-              echo "::warning::$v: could not inspect our published image, skipping"
-              continue
-            fi
-            ours=$(jq -r '."org.opencontainers.image.base.digest" // empty' <<<"$labels")
-            created=$(jq -r '."org.opencontainers.image.created" // empty' <<<"$labels")
-            created_s=$(date -u -d "$created" +%s 2>/dev/null || echo 0)
-            age_days=$(( (now - created_s) / 86400 ))
-
-            reason=""
-            if [ "$ours" != "$upstream" ]; then
-              reason="base image changed (${ours:-unknown} -> $upstream)"
-            elif [ "$age_days" -ge "$MAX_AGE_DAYS" ]; then
-              reason="image is $age_days days old (max $MAX_AGE_DAYS)"
-            fi
-
-            if [ -n "$reason" ]; then
-              echo "$v: rebuild — $reason"
-              REBUILD_VERSIONS="$REBUILD_VERSIONS $v"
-            else
-              echo "$v: up to date (base $upstream, $age_days days old)"
-            fi
-          done
-
-          echo "REBUILD_VERSIONS=$REBUILD_VERSIONS" >> "$GITHUB_OUTPUT"
-
-      - name: Trigger builds
+      - name: Trigger builds for new versions
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSIONS_TO_BUILD: ${{ steps.determine_builds.outputs.VERSIONS_TO_BUILD }}
-          REBUILD_VERSIONS: ${{ steps.determine_rebuilds.outputs.REBUILD_VERSIONS }}
           LATEST_VERSION: ${{ steps.versions.outputs.LATEST_VERSION }}
         run: |
-          dispatch() {
-            local v="$1" rebuild="$2" latest=false
-            [ "$v" == "$LATEST_VERSION" ] && latest=true
-            echo "Triggering build for version v$v (LATEST=$latest, REBUILD=$rebuild)"
+          for v in $VERSIONS_TO_BUILD; do
+            if [ "$v" == "$LATEST_VERSION" ]; then
+              LATEST_FLAG=true
+            else
+              LATEST_FLAG=false
+            fi
+
+            echo "Triggering build for version v$v (LATEST=$LATEST_FLAG)"
             curl -sS --fail-with-body -X POST \
               -H "Accept: application/vnd.github+json" \
               -H "Authorization: token $GH_TOKEN" \
               "https://api.github.com/repos/${{ github.repository }}/actions/workflows/build-docker.yml/dispatches" \
-              -d "{\"ref\":\"${{ github.ref_name }}\",\"inputs\":{\"VERSION\":\"v$v\",\"LATEST\":\"$latest\",\"REBUILD\":\"$rebuild\"}}"
-          }
-
-          for v in $VERSIONS_TO_BUILD; do dispatch "$v" false; done
-          for v in $REBUILD_VERSIONS; do dispatch "$v" true; done
+              -d "{\"ref\":\"${{ github.ref_name }}\",\"inputs\":{\"VERSION\":\"v$v\",\"LATEST\":\"$LATEST_FLAG\"}}"
+          done

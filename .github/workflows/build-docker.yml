@@ -74,29 +74,17 @@ jobs:
             echo "LATEST=$LATEST"
             echo "SHORT_VERSION=$SHORT_VERSION"
             echo "MAJOR_VERSION=$MAJOR_VERSION"
-            echo "CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Resolve base image digest
+      # Records the base image digest as labels; image-freshness.yml compares
+      # them with upstream to rebuild when the base tag is refreshed.
+      - name: Resolve base image
         id: base
-        env:
-          SHORT_VERSION: ${{ steps.meta.outputs.SHORT_VERSION }}
-        run: |
-          # Pin the build to the exact linux/amd64 manifest of the upstream tag
-          # and record it as a label. release-check.yml resolves the same digest
-          # the same way and rebuilds when upstream has refreshed the tag.
-          BASE_NAME="docker.io/library/nextcloud:${SHORT_VERSION}-apache"
-          BASE_DIGEST=$(docker buildx imagetools inspect --raw "$BASE_NAME" \
-            | jq -r '[.manifests[]? | select(.platform.os == "linux" and .platform.architecture == "amd64")][0].digest // empty')
-          if ! [[ "$BASE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "Error: could not resolve linux/amd64 digest of $BASE_NAME (got '$BASE_DIGEST')" >&2
-            exit 1
-          fi
-          echo "Base: $BASE_NAME@$BASE_DIGEST"
-          {
-            echo "BASE_NAME=$BASE_NAME"
-            echo "BASE_DIGEST=$BASE_DIGEST"
-          } >> "$GITHUB_OUTPUT"
+        uses: anym001/ci-workflows/actions/base-image@0cf085cba6796295186debf414c446c2314ea1cfb74e9ce4f1cac94501b5b8b5
+        with:
+          dockerfile: Dockerfile
+          build-args: |
+            NEXTCLOUD_VERSION=${{ steps.meta.outputs.SHORT_VERSION }}
 
       - name: Build & push Docker images
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -105,19 +93,16 @@ jobs:
           file: ./Dockerfile
           push: true
           # Always build from scratch: the image is a single apt layer, and a
-          # cached layer would skip the apt-get upgrade on scheduled rebuilds.
+          # cached layer would skip the apt-get upgrade on rebuilds.
           pull: true
           no-cache: true
           labels: |
             org.opencontainers.image.version=${{ steps.meta.outputs.SHORT_VERSION }}
-            org.opencontainers.image.created=${{ steps.meta.outputs.CREATED }}
-            org.opencontainers.image.base.name=${{ steps.base.outputs.BASE_NAME }}
-            org.opencontainers.image.base.digest=${{ steps.base.outputs.BASE_DIGEST }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
+            ${{ steps.base.outputs.labels }}
           build-args: |
             NEXTCLOUD_VERSION=${{ steps.meta.outputs.SHORT_VERSION }}
-            NEXTCLOUD_DIGEST=@${{ steps.base.outputs.BASE_DIGEST }}
           tags: |
             ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.SHORT_VERSION }}
             ghcr.io/${{ github.repository }}:${{ steps.meta.outputs.MAJOR_VERSION }}
