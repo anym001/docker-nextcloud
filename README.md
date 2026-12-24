@@ -1,26 +1,34 @@
-# Nextcloud Docker Images (with ffmpeg)
+# Nextcloud Docker Images with ffmpeg
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/anym001/docker-nextcloud/ci.yml?label=Tests)](https://github.com/anym001/docker-nextcloud/actions/workflows/ci.yml)
-[![Build](https://img.shields.io/github/actions/workflow/status/anym001/docker-nextcloud/build-docker.yml?label=Build)](https://github.com/anym001/docker-nextcloud/actions/workflows/build-docker.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/anym001/docker-nextcloud/blob/HEAD/LICENSE)
 [![Release](https://img.shields.io/github/v/release/anym001/docker-nextcloud?label=Release)](https://github.com/anym001/docker-nextcloud/releases)
 [![GHCR](https://img.shields.io/badge/GHCR-docker--nextcloud-2496ED?logo=docker&logoColor=white)](https://github.com/anym001/docker-nextcloud/pkgs/container/docker-nextcloud)
 [![Docker Hub](https://img.shields.io/badge/Docker%20Hub-docker--nextcloud-2496ED?logo=docker&logoColor=white)](https://hub.docker.com/r/anym001/docker-nextcloud)
 
-The official [Nextcloud](https://hub.docker.com/_/nextcloud) image (apache
-variant) with [`ffmpeg`](https://ffmpeg.org/) added — nothing else is changed.
+**Video previews in Nextcloud, without installing ffmpeg yourself.** This is the official
+[Nextcloud](https://hub.docker.com/_/nextcloud) image (apache variant) with
+[ffmpeg](https://ffmpeg.org/) added.
 
-Everything else is the original image, so all usage, configuration, environment
-variables and volumes are exactly as documented upstream. **Please refer to the
-official documentation:**
+## Features
 
-- **Docker image:** https://hub.docker.com/_/nextcloud
-- **Nextcloud admin manual:** https://docs.nextcloud.com/
+- **Drop-in replacement:** same configuration, environment variables and volumes as the
+  official image
+- **Up to date:** new Nextcloud versions are detected and built automatically, from
+  major version 33
+- **Security updates:** the newest patch of each major version is rebuilt when the
+  official image or a Debian package gets a security fix
 
-## Usage
+## Requirements
 
-Use this image as a drop-in replacement for `nextcloud` — same tags, same
-configuration. Images are published to both **GHCR** and **Docker Hub**:
+- A machine that runs Docker
+- A Nextcloud setup as described for the
+  [official image](https://hub.docker.com/_/nextcloud)
+
+## Quick start
+
+Replace `nextcloud` with this image in your setup. Images are published to **GHCR** and
+**Docker Hub** — use whichever you prefer:
 
 ```
 docker pull ghcr.io/anym001/docker-nextcloud:latest
@@ -39,7 +47,18 @@ To confirm ffmpeg is available inside the container:
 docker exec <container> ffmpeg -version
 ```
 
-## Automated Build System
+## Configuration
+
+Everything works as documented upstream:
+
+- [Official Docker image](https://hub.docker.com/_/nextcloud): environment variables,
+  volumes, Compose examples
+- [Nextcloud admin manual](https://docs.nextcloud.com/)
+
+Nextcloud doesn't create video previews by default. To turn them on, add
+`OC\Preview\Movie` to `enabledPreviewProviders` in `config.php`.
+
+## Automated builds
 
 New official Nextcloud versions (major 33 and up, excluding beta/RC builds)
 are detected automatically on Docker Hub and rebuilt with ffmpeg. Every
@@ -64,28 +83,31 @@ the newest patch. The shared logic lives in
   when its base image changed upstream or Debian security updates are pending
 - `build-docker.yml` — records the base image, builds the image and pushes it
   to GHCR and Docker Hub, then creates a GitHub Release (skipped for rebuilds)
-
-Both checks are dispatched from the homeserver rather than by GitHub's cron,
-which GitHub disables after 60 days of repository inactivity.
 - `ci.yml` — lints the Dockerfile and workflows and verifies that ffmpeg is
   present and runnable
 
+`release-check.yml` and `image-freshness.yml` are dispatched by an external scheduler
+rather than by GitHub's cron,
+which GitHub disables after 60 days of repository inactivity.
+
 ## Contributing
 
-PRs are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Security issues:
-please report them privately, see [SECURITY.md](SECURITY.md).
+Bug reports and pull requests are welcome. Start with
+[CONTRIBUTING.md](https://github.com/anym001/docker-nextcloud/blob/HEAD/CONTRIBUTING.md).
+Please report security issues privately, as described in
+[SECURITY.md](https://github.com/anym001/docker-nextcloud/blob/HEAD/SECURITY.md).
 
 ## License
 
-The contents of this repository (Dockerfile, workflows, and documentation) are
-licensed under the [MIT License](https://github.com/anym001/docker-nextcloud/blob/HEAD/LICENSE).
+[MIT](https://github.com/anym001/docker-nextcloud/blob/HEAD/LICENSE). You may use, change and share the
+contents of this repository (Dockerfile, workflows and documentation).
 
-This project only packages the official Nextcloud image with an additional
-package; it does not modify or redistribute Nextcloud's source.
-[Nextcloud](https://github.com/nextcloud) and [ffmpeg](https://ffmpeg.org/) are
-distributed under their own licenses, and all upstream copyrights and
-trademarks remain with their respective owners.
+The images package the official [Nextcloud](https://github.com/nextcloud) image with
+[ffmpeg](https://ffmpeg.org/) added. Both have their own licenses, and all upstream
+copyrights and trademarks remain with their respective owners.
+
+Copyright (C) 2025 anym001
 
 ---
 
-Built with [Claude Code](https://claude.com/claude-code).
+Built with [Claude Code](https://claude.com/claude-code)
